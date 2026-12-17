@@ -17,8 +17,8 @@ const data = @import("version_data");
 
 pub const Error = Analyser.Error || error{InvalidParams};
 
-/// don't show inlay hints for builtin functions whose parameter names carry no
-/// meaningful information or are trivial deductible based on the builtin name.
+/// Don't show inlay hints for builtins whose parameter names are uninformative
+/// or can be deduced from the builtin name.
 const excluded_builtins_set: std.EnumArray(std.zig.BuiltinFn.Tag, bool) = .init(.{
     .add_with_overflow = true,
     .addrspace_cast = true,
@@ -72,6 +72,7 @@ const excluded_builtins_set: std.EnumArray(std.zig.BuiltinFn.Tag, bool) = .init(
     .frame = true,
     .Frame = true,
     .frame_address = true, // no parameters
+    .freeze = true,
     .has_decl = false,
     .has_field = false,
     .import = true,

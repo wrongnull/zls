@@ -29,6 +29,13 @@ const additional_tagged_release_targets = [_]std.Target.Query{
 };
 
 pub fn build(b: *Build) !void {
+    if (b.option([]const u8, "host-target", "Explicit target for build-time tools")) |triple| {
+        // Use the same host target for generators in dependency build scripts.
+        const query = std.Target.Query.parse(.{ .arch_os_abi = triple }) catch |err|
+            std.process.fatal("invalid host target {s}: {t}", .{ triple, err });
+        b.graph.host = b.resolveTargetQuery(query);
+    }
+
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
@@ -110,7 +117,7 @@ pub fn build(b: *Build) !void {
         break :blk b.createModule(.{ .root_source_file = version_data_path });
     };
 
-    if (b.isRoot()) { // zig build gen
+    if (b.package.isRoot()) { // zig build gen
         const gen_step = b.step("gen", "Regenerate config files");
 
         const update_source = b.addUpdateSourceFiles();
@@ -123,21 +130,22 @@ pub fn build(b: *Build) !void {
         update_source.addCopyFileToSource(gen_cmd.addOutputFileArg("schema.json"), "schema.json");
     }
 
-    if (b.isRoot()) { // zig build config-gen
+    if (b.package.isRoot()) { // zig build config-gen
         const gen_step = b.step("config-gen", "Run src/tools/config_gen.zig");
         const gen_cmd = b.addRunArtifact(gen_exe);
         gen_cmd.addPassthruArgs();
         gen_step.dependOn(&gen_cmd.step);
     }
 
-    if (b.isRoot()) { // zig build release
+    if (b.package.isRoot()) { // zig build release
         const targets = comptime if (zls_version.pre == null) release_targets ++ additional_tagged_release_targets else release_targets;
 
         var release_artifacts: [targets.len]*Build.Step.Compile = undefined;
         for (targets, &release_artifacts) |target_query, *artifact| {
+            const release_build = b.createNamespace();
             const release_target = b.resolveTargetQuery(target_query);
 
-            const zls_release_module = createZLSModule(b, .{
+            const zls_release_module = createZLSModule(release_build, .{
                 .target = release_target,
                 .optimize = optimize,
                 .tracy_enable = tracy_enable,
@@ -146,7 +154,7 @@ pub fn build(b: *Build) !void {
                 .version_data = version_data_module,
             });
 
-            const known_folders_module = b.dependency("known_folders", .{
+            const known_folders_module = release_build.dependency("known_folders", .{
                 .target = release_target,
                 .optimize = optimize,
             }).module("known-folders");
@@ -185,7 +193,7 @@ pub fn build(b: *Build) !void {
         .build_options = build_options,
         .version_data = version_data_module,
     });
-    b.modules.put(b.allocator, "zls", zls_module) catch @panic("OOM");
+    b.package.modules.put(b.allocator, "zls", zls_module) catch @panic("OOM");
 
     const known_folders_module = b.dependency("known_folders", .{
         .target = target,
@@ -227,7 +235,7 @@ pub fn build(b: *Build) !void {
         check.dependOn(&exe_check.step);
     }
 
-    if (!b.isRoot()) return;
+    if (!b.package.isRoot()) return;
 
     const tests = b.addTest(.{
         .root_module = b.createModule(.{
@@ -320,7 +328,7 @@ fn getVersion(b: *Build) std.SemanticVersion {
     }
 
     if (zls_version.pre == null) return zls_version;
-    if (!b.isRoot()) {
+    if (!b.package.isRoot()) {
         return .{
             .major = zls_version.major,
             .minor = zls_version.minor,
@@ -332,7 +340,7 @@ fn getVersion(b: *Build) std.SemanticVersion {
     // Ensure git version changes get picked up.
     git: {
         const io = b.graph.io;
-        const git_file = b.root.openFile(io, ".git", .{ .allow_directory = false }) catch |err| switch (err) {
+        const git_file = b.package.root.openFile(io, ".git", .{ .allow_directory = false }) catch |err| switch (err) {
             error.IsDir => {
                 b.dependOnFileMetadata(b.path(".git/logs/HEAD"));
                 break :git;
@@ -363,7 +371,7 @@ fn getVersion(b: *Build) std.SemanticVersion {
         std.process.fatal("version info cannot be retrieved from git. ZLS version must be provided using -Dversion-string", .{});
     }
 
-    const root_path = b.fmt("{f}", .{b.root});
+    const root_path = b.fmt("{f}", .{b.package.root});
     const argv: []const []const u8 = &.{
         "git", "-C", root_path, "--git-dir", ".git", "describe", "--match", "*.*.*", "--tags",
     };
@@ -493,10 +501,7 @@ fn createTracyModule(
     });
     if (!options.enable) return tracy_module;
 
-    const tracy_dependency = b.lazyDependency("tracy", .{
-        .target = options.target,
-        .optimize = options.optimize,
-    }) orelse return tracy_module;
+    const tracy_dependency = b.dependency("tracy", .{});
 
     tracy_module.addCMacro("TRACY_ENABLE", "1");
     tracy_module.addIncludePath(tracy_dependency.path(""));
@@ -649,14 +654,14 @@ fn addAnalysisCases(
             .target = target,
             .optimize = optimize,
             .imports = &.{
-                .{ .name = "zls", .module = b.modules.get("zls").? },
+                .{ .name = "zls", .module = b.package.modules.get("zls").? },
             },
         }),
     });
 
     b.dependOnDirectoryContents(b.path(cases_path));
 
-    var dir = b.root.openDir(b.graph.io, cases_path, .{ .iterate = true }) catch |err|
+    var dir = b.package.root.openDir(b.graph.io, cases_path, .{ .iterate = true }) catch |err|
         std.debug.panic("failed to open '{f}': {}", .{ b.path(cases_path), err });
     defer dir.close(b.graph.io);
 

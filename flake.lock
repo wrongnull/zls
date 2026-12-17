@@ -29,11 +29,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795350650,
-        "narHash": "sha256-+5kSIIcsaaGw9i9KIRIUbd6oWIttIiXlEQLJhleeXZY=",
+        "lastModified": 1797447643,
+        "narHash": "sha256-r6hqI/sfvwbT3YnAdcqvSJImF1LUvXLFfe0Y7kZlLrE=",
         "owner": "silversquirl",
         "repo": "zig-flake",
-        "rev": "9ea1e71ae540c963c2dcec9d52a69c48156bcc03",
+        "rev": "c9652fd351fba4177781b31625e572db41ee25ac",
         "type": "github"
       },
       "original": {
